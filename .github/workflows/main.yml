@@ -1,0 +1,143 @@
+
+name: AndBible Carbon Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Download source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Initialize JSword
+        run: git submodule update --init --recursive
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Apply Carbon Design
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          base = Path("app/src/main/res")
+
+          def colors(path, values):
+              text = path.read_text()
+              for name, value in values.items():
+                  pattern = r'(<color name="' + name + r'">).*?(</color>)'
+                  text = re.sub(
+                      pattern,
+                      lambda m: m.group(1) + value + m.group(2),
+                      text
+                  )
+              path.write_text(text)
+
+          colors(base / "values/colors.xml", {
+              "bible_background_day": "#F4F4F4",
+              "bible_background_night": "#161616",
+              "bible_text_day": "#161616",
+              "bible_text_night": "#F4F4F4",
+              "actionbar_background_day": "#161616",
+              "actionbar_background_night": "#161616",
+              "status_bar": "#161616",
+              "accent_day": "#0072C3",
+              "accent_night": "#78A9FF",
+              "toolbar_text_color": "#F4F4F4",
+              "background_color": "#F4F4F4",
+              "navigation_bar": "#F4F4F4",
+              "links_button_icon_color": "#0072C3",
+              "night_dialog_background": "#262626",
+              "bar_window_button_background_colour": "#393939",
+              "bar_window_button_active_stroke_color": "#78A9FF"
+          })
+
+          colors(base / "values-night/colors.xml", {
+              "background_color": "#161616",
+              "navigation_bar": "#161616",
+              "status_bar": "#161616",
+              "bar_window_button_text_colour": "#F4F4F4",
+              "bar_window_button_background_colour": "#262626"
+          })
+
+          def replace(path, changes):
+              p = Path(path)
+              text = p.read_text()
+              for old, new in changes:
+                  text = text.replace(old, new)
+              p.write_text(text)
+
+          replace(
+              "app/src/main/res/values/barstyles.xml",
+              [("15sp", "16sp"), ("10sp", "12sp")]
+          )
+
+          replace(
+              "app/bibleview-js/src/common.scss",
+              [
+                  ("$button-border-radius: 8px", "$button-border-radius: 0px"),
+                  ("#1a73e8", "#0072c3"),
+                  ("#8ab4f8", "#78a9ff")
+              ]
+          )
+
+          replace(
+              "app/src/main/java/net/bible/android/database/WorkspaceEntities.kt",
+              [
+                  ("dayBackground = white,", "dayBackground = -723724,"),
+                  ("dayTextColor = black,", "dayTextColor = -15329770,"),
+                  ("nightBackground = black,", "nightBackground = -15329770,"),
+                  ("nightTextColor = white,", "nightTextColor = -723724,"),
+                  ("fontSize = 16,", "fontSize = 18,"),
+                  ("justifyText = true,", "justifyText = false,")
+              ]
+          )
+
+          replace(
+              "app/bibleview-js/src/composables/config.ts",
+              [
+                  ("fontSize: 16,", "fontSize: 18,"),
+                  ("dayBackground: white,", "dayBackground: -723724,"),
+                  ("dayTextColor: black,", "dayTextColor: -15329770,"),
+                  ("nightBackground: black,", "nightBackground: -15329770,"),
+                  ("nightTextColor: white,", "nightTextColor: -723724,")
+              ]
+          )
+
+          print("Carbon theme applied successfully.")
+          PY
+
+      - name: Build Android APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain assembleStandardGithubDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AndBible-Carbon
+          path: app/build/outputs/apk/standardGithub/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
